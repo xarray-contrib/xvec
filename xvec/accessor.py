@@ -964,10 +964,12 @@ class XvecAccessor:
 
             column = geometry
             if not long and isinstance(df.columns, pd.MultiIndex):
-                # An unstacked time level can give the geometry column a NaT label.
-                labels = df.columns[df.columns.isin([geometry], level=0)]
-                if len(labels) == 1 and isinstance(df[geometry], pd.DataFrame):
-                    column = labels[0]
+                matches = df.columns.isin([geometry], level=0)
+                if matches.sum() == 1 and isinstance(df[geometry], pd.DataFrame):
+                    # reset_index can insert NaT into a time level. Revalidate
+                    # the codes so pandas 2 also treats that label as missing.
+                    df.columns = df.columns.set_levels(df.columns.levels)
+                    column = df.columns[matches][0]
             return df.set_geometry(
                 column, crs=self._obj[geometry].attrs.get("crs", None)
             )  # type: ignore

@@ -580,6 +580,7 @@ def test_to_geodataframe_wide_time(geom_array, time):
     result = ds.xvec.to_geodataframe(long=False)
     assert result.crs == 26915
     np.testing.assert_array_equal(result.geometry, geom_array)
+    np.testing.assert_array_equal(result["count"].columns, time)
     np.testing.assert_array_equal(result["count"], ds["count"])
 
 
