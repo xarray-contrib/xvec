@@ -568,6 +568,21 @@ def test_to_geodataframe_wide(geom_array, traffic_counts_array_named):
         traffic_counts_array_named.xvec.to_geodataframe(long=False)
 
 
+@pytest.mark.parametrize(
+    "time", [pd.date_range("2024-01-01", periods=2), pd.to_timedelta([1, 2], unit="h")]
+)
+def test_to_geodataframe_wide_time(geom_array, time):
+    ds = xr.Dataset(
+        {"count": (("origin", "time"), [[1, 2], [3, 4]])},
+        coords={"origin": geom_array, "time": time},
+    ).xvec.set_geom_indexes("origin", crs=26915)
+
+    result = ds.xvec.to_geodataframe(long=False)
+    assert result.crs == 26915
+    np.testing.assert_array_equal(result.geometry, geom_array)
+    np.testing.assert_array_equal(result["count"], ds["count"])
+
+
 def test_to_geodataframe_dataset(traffic_dataset):
     with pytest.warns(UserWarning, match="No active geometry"):
         actual = traffic_dataset.xvec.to_geodataframe()

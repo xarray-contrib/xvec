@@ -962,8 +962,14 @@ class XvecAccessor:
             if len(df.index) == len(self._obj[geometry].values):
                 df[geometry] = self._obj[geometry].values
 
+            column = geometry
+            if not long and isinstance(df.columns, pd.MultiIndex):
+                # An unstacked time level can give the geometry column a NaT label.
+                labels = df.columns[df.columns.isin([geometry], level=0)]
+                if len(labels) == 1 and isinstance(df[geometry], pd.DataFrame):
+                    column = labels[0]
             return df.set_geometry(
-                geometry, crs=self._obj[geometry].attrs.get("crs", None)
+                column, crs=self._obj[geometry].attrs.get("crs", None)
             )  # type: ignore
 
         # check if the geometry comes from the values, rather than an index
