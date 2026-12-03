@@ -70,7 +70,6 @@ def _get_crs(arr, geometry=None):
 def _setup_legend(fig, cmap_params, label=None):
     from matplotlib import cm
     from matplotlib.colors import Normalize
-    from matplotlib.lines import Line2D
 
     if "norm" in cmap_params:
         if not cmap_params["norm"]:
@@ -87,33 +86,9 @@ def _setup_legend(fig, cmap_params, label=None):
             extend=cmap_params["extend"],
         )
     else:
-        if "cmap" not in cmap_params:
-            cmap_params["cmap"] = "tab10"
-
-        mn = 0
-        mx = len(cmap_params["categories"]) - 1
-
-        norm = Normalize(vmin=mn, vmax=mx)
-
-        n_cmap = cm.ScalarMappable(cmap=cmap_params["cmap"], norm=norm)
-        patches = []
-        for i in range(len(cmap_params["categories"])):
-            patches.append(
-                Line2D(
-                    [0],
-                    [0],
-                    linestyle="none",
-                    marker="o",
-                    markersize=10,
-                    markerfacecolor=n_cmap.to_rgba(i),
-                    markeredgewidth=0,
-                )
-            )
         fig.get_axes()[-1].legend(
             numpoints=1,
             loc="upper left",
-            handles=patches,
-            labels=list(cmap_params["categories"]),
             bbox_to_anchor=(1.1, 1.05),
         )
 
