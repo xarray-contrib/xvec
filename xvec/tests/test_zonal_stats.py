@@ -104,6 +104,34 @@ def test_structure(method):
         )
 
 
+@pytest.mark.parametrize("method", ["rasterize", "iterate", "exactextract"])
+@pytest.mark.parametrize("index", [True, False])
+def test_named_index(method, index):
+    # a GeoSeries with a named index must not leak the index name as a dimension
+    da = xr.DataArray(
+        np.ones((2, 4, 4)),
+        coords={"time": [0, 1], "y": np.arange(4) + 0.5, "x": np.arange(4) + 0.5},
+        dims=("time", "y", "x"),
+    )
+    polygons = gpd.GeoSeries(
+        [shapely.box(0, 0, 2, 2), shapely.box(2, 2, 4, 4)],
+        index=pd.Index(["a", "b"], name="my_index"),
+        crs="EPSG:4326",
+    )
+    actual = da.xvec.zonal_stats(
+        polygons, "x", "y", stats="mean", method=method, index=index
+    )
+    assert actual.dims == ("geometry", "time")
+    assert "my_index" not in actual.dims
+    np.testing.assert_array_equal(actual.geometry.values, polygons.values)
+    np.testing.assert_allclose(actual.values, 1.0)
+    if index:
+        assert actual["my_index"].dims == ("geometry",)
+        np.testing.assert_array_equal(actual["my_index"].values, ["a", "b"])
+    else:
+        assert "my_index" not in actual.coords
+
+
 def test_match():
     ds = xr.tutorial.open_dataset("eraint_uvz")
     world = gpd.read_file(geodatasets.get_path("naturalearth land"))
