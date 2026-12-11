@@ -1259,7 +1259,7 @@ class XvecAccessor:
 
     def extract_points(
         self,
-        points: Sequence[shapely.Geometry],
+        points: Sequence[shapely.Geometry] | xr.DataArray,
         x_coords: Hashable,
         y_coords: Hashable,
         tolerance: float | None = None,
@@ -1278,9 +1278,10 @@ class XvecAccessor:
 
         Parameters
         ----------
-        points : Sequence[shapely.Geometry]
+        points : Sequence[shapely.Geometry] | xr.DataArray
             An arrray-like (1-D) of shapely geometries, like a numpy array or GeoPandas
-            GeoSeries.
+            GeoSeries, or an :class:`xarray.DataArray` holding variable point geometry
+            (n-D array of points).
         x_coords : Hashable
             name of the coordinates containing ``x`` coordinates (i.e. the first value
             in the coordinate pair encoding the point)
@@ -1292,25 +1293,31 @@ class XvecAccessor:
             The values of the index at the matching locations must satisfy the equation
             ``abs(index[indexer] - target) <= tolerance``, by default ``None``.
         name : Hashable, optional
-            Name of the dimension that will hold the ``points``, by default "geometry"
+            Name of the dimension that will hold the ``points``, by default "geometry".
+            Ignored when ``points`` is an n-D :class:`xarray.DataArray` holding
+            variable geometry.
         crs : Any, optional
             Cordinate reference system of shapely geometries. If ``points`` have a
             ``.crs`` attribute (e.g. ``geopandas.GeoSeries`` or a ``DataArray`` with
             ``"crs"`` in ``.attrs``), ``crs`` will be automatically inferred. For more
             generic objects (numpy  array, list), CRS shall be specified manually.
+            Ignored when ``points`` is an n-D :class:`xarray.DataArray` holding
+            variable geometry.
         index : bool, optional
             If `points` is a GeoSeries, ``index=True`` will attach its index as another
             coordinate to the geometry dimension in the resulting object. If
             ``index=None``, the index will be stored if the `points.index` is a named
             or non-default index. If ``index=False``, it will never be stored. This is
             useful as an attribute link between the resulting array and the GeoPandas
-            object from which the points are sourced.
+            object from which the points are sourced. Ignored when ``points`` is an
+            n-D :class:`xarray.DataArray` holding variable geometry.
 
         Returns
         -------
         DataArray or Dataset
-            A subset of the original object with N-1 dimensions indexed by
-            the array of points.
+            A subset of the original object with spatial dimensions replaced by the
+            ``GeometryIndex`` of ``points`` (for 1-D input) or aligned to the
+            dimensions and coordinates of ``points`` (for n-D variable geometry).
 
         Examples
         --------
@@ -1369,6 +1376,15 @@ class XvecAccessor:
         --------
         zonal_stats : zonal statistics for polygons and linestrings
         """
+        if isinstance(points, xr.DataArray) and len(points.dims) > 1:
+            return _extract_points_variable(
+                self._obj,
+                points=points,
+                x_coords=x_coords,
+                y_coords=y_coords,
+                tolerance=tolerance,
+            )
+
         if crs is None and hasattr(points, "crs"):
             crs = points.crs
 
@@ -1819,6 +1835,65 @@ class XvecAccessor:
             norm=norm,
             **kwargs,
         )
+
+
+def _extract_points_variable(
+    obj: xr.DataArray | xr.Dataset,
+    points: xr.DataArray,
+    x_coords: Hashable,
+    y_coords: Hashable,
+    tolerance: float | None = None,
+) -> xr.DataArray | xr.Dataset:
+    """Extract values from a DataArray or Dataset using variable point geometry."""
+    clean = np.asarray(points.where(~points.isnull(), None), dtype=object).copy()
+    clean[shapely.is_empty(clean)] = None
+
+    type_ids = shapely.get_type_id(clean)
+    if np.any(
+        (type_ids != shapely.GeometryType.POINT)
+        & (type_ids != shapely.GeometryType.MISSING)
+    ):
+        raise ValueError("Variable geometry input must contain only Point geometries.")
+
+    xs = shapely.get_x(clean)
+    ys = shapely.get_y(clean)
+    valid = ~(np.isnan(xs) | np.isnan(ys))
+
+    shared_dims = {
+        dim: points[dim]
+        for dim in points.dims
+        if dim in obj.dims
+        and dim not in (x_coords, y_coords)
+        and dim in points.coords
+        and dim in obj.coords
+    }
+    if shared_dims:
+        obj = obj.sel(shared_dims)
+
+    pts_coords = {k: v for k, v in points.coords.items() if v.dims}
+    if not valid.all():
+        x_fill = obj[x_coords].values[0]
+        y_fill = obj[y_coords].values[0]
+        xs = np.where(valid, xs, x_fill)
+        ys = np.where(valid, ys, y_fill)
+
+    x_ = xr.DataArray(xs, dims=points.dims, coords=pts_coords)
+    y_ = xr.DataArray(ys, dims=points.dims, coords=pts_coords)
+
+    result = obj.sel(
+        {x_coords: x_, y_coords: y_}, method="nearest", tolerance=tolerance
+    ).drop_vars([x_coords, y_coords])
+
+    if not valid.all():
+        valid_da = xr.DataArray(valid, dims=points.dims, coords=pts_coords)
+        if isinstance(result, xr.Dataset):
+            for var in result.data_vars:
+                if x_coords in obj[var].dims or y_coords in obj[var].dims:
+                    result[var] = result[var].where(valid_da)
+        else:
+            result = result.where(valid_da)
+
+    return result
 
 
 def _resolve_input(

@@ -678,6 +678,207 @@ def test_extract_points_array():
     )
 
 
+def test_extract_points_variable_geometry_dataarray():
+    data = np.arange(10 * 10 * 3, dtype=float).reshape(10, 10, 3)
+    da = xr.DataArray(
+        data,
+        coords={
+            "x": np.arange(10),
+            "y": np.arange(20, 30),
+            "time": pd.date_range("2023-01-01", periods=3),
+        },
+        dims=("x", "y", "time"),
+        name="temperature",
+        attrs={"units": "K"},
+    )
+
+    pts = xr.DataArray(
+        np.array(
+            [
+                [shapely.Point(1.1, 22.2), shapely.Point(3.4, 24.1)],
+                [shapely.Point(5.2, 26.3), shapely.Point(8.8, 28.9)],
+            ],
+            dtype=object,
+        ),
+        dims=("year", "name"),
+        coords={
+            "year": [2020, 2021],
+            "name": ["a", "b"],
+            "label": ("year", ["y0", "y1"]),
+        },
+    ).proj.assign_crs(spatial_ref=4326)
+
+    actual = da.xvec.extract_points(pts, "x", "y")
+
+    expected = xr.DataArray(
+        np.array(
+            [
+                [data[1, 2], data[3, 4]],
+                [data[5, 6], data[9, 9]],
+            ]
+        ),
+        dims=("year", "name", "time"),
+        coords={
+            "year": [2020, 2021],
+            "name": ["a", "b"],
+            "label": ("year", ["y0", "y1"]),
+            "time": pd.date_range("2023-01-01", periods=3),
+        },
+        name="temperature",
+        attrs={"units": "K"},
+    )
+    xr.testing.assert_identical(actual, expected)
+    assert "x" not in actual.coords
+    assert "y" not in actual.coords
+
+    # Merge back with the variable geometry DataArray preserving CRS
+    merged = xr.merge(
+        [pts.to_dataset(name="geometry"), actual.to_dataset()],
+        compat="no_conflicts",
+    )
+    assert merged.proj.crs == 4326
+    assert "temperature" in merged.data_vars
+
+
+def test_extract_points_variable_geometry_dataset_and_missing():
+    temp_data = np.arange(3 * 10 * 10, dtype=float).reshape(3, 10, 10)
+    precip_data = np.arange(10 * 10, dtype=int).reshape(10, 10)
+    ds = xr.Dataset(
+        {
+            "temp": (("time", "y", "x"), temp_data, {"units": "C"}),
+            "precip": (("y", "x"), precip_data, {"units": "mm"}),
+            "meta": (("time",), [10, 20, 30], {"info": "non-spatial"}),
+        },
+        coords={
+            "x": np.arange(10),
+            "y": np.arange(20, 30),
+            "time": pd.date_range("2023-01-01", periods=3),
+        },
+        attrs={"source": "synthetic"},
+    )
+
+    pts = xr.DataArray(
+        np.array(
+            [
+                [shapely.Point(1, 22), np.nan],
+                [None, shapely.Point()],
+                [shapely.Point(7, 28, 100), shapely.Point(9, 29)],
+            ],
+            dtype=object,
+        ),
+        dims=("year", "name"),
+        coords={"year": [2020, 2021, 2022], "name": ["a", "b"]},
+    )
+
+    actual = ds.xvec.extract_points(pts, "x", "y")
+
+    assert isinstance(actual, xr.Dataset)
+    assert actual.attrs == {"source": "synthetic"}
+    assert actual["temp"].attrs == {"units": "C"}
+    assert actual["precip"].attrs == {"units": "mm"}
+    assert actual["meta"].dims == ("time",)
+    xr.testing.assert_identical(actual["meta"], ds["meta"])
+
+    assert actual["temp"].dims == ("time", "year", "name")
+    assert actual["precip"].dims == ("year", "name")
+    assert actual["precip"].sel(year=2020, name="a").item() == precip_data[2, 1]
+    assert actual["precip"].sel(year=2022, name="a").item() == precip_data[8, 7]
+    assert actual["precip"].sel(year=2022, name="b").item() == precip_data[9, 9]
+    assert np.isnan(actual["precip"].sel(year=2020, name="b").item())
+    assert np.isnan(actual["precip"].sel(year=2021, name="a").item())
+    assert np.isnan(actual["precip"].sel(year=2021, name="b").item())
+    assert np.isnan(actual["temp"].sel(year=2020, name="b")).all()
+
+
+def test_extract_points_variable_geometry_shared_dim():
+    data = np.arange(4 * 10 * 10, dtype=float).reshape(4, 10, 10)
+    times = pd.date_range("2023-01-01", periods=4)
+    da = xr.DataArray(
+        data,
+        coords={"time": times, "y": np.arange(20, 30), "x": np.arange(10)},
+        dims=("time", "y", "x"),
+    )
+
+    # Moving points sharing the 'time' dimension (subset of raster times)
+    pts = xr.DataArray(
+        np.array(
+            [
+                [shapely.Point(0, 20), shapely.Point(2, 22)],
+                [shapely.Point(5, 25), None],
+            ],
+            dtype=object,
+        ),
+        dims=("id", "time"),
+        coords={"id": ["track1", "track2"], "time": times[[0, 2]]},
+    )
+
+    actual = da.xvec.extract_points(pts, "x", "y")
+    assert actual.sizes == {"time": 2, "id": 2}
+    assert actual.sel(id="track1", time=times[0]).item() == data[0, 0, 0]
+    assert actual.sel(id="track1", time=times[2]).item() == data[2, 2, 2]
+    assert actual.sel(id="track2", time=times[0]).item() == data[0, 5, 5]
+    assert np.isnan(actual.sel(id="track2", time=times[2]).item())
+
+
+def test_extract_points_variable_geometry_edge_cases():
+    data = np.arange(10 * 10, dtype=float).reshape(10, 10)
+    da = xr.DataArray(
+        data,
+        coords={"x": np.arange(10), "y": np.arange(20, 30)},
+        dims=("x", "y"),
+    )
+
+    # 3D variable geometry without coordinates
+    pts_3d = xr.DataArray(
+        np.array(
+            [
+                [[shapely.Point(0, 20), shapely.Point(1, 21)]],
+                [[shapely.Point(2, 22), shapely.Point(3, 23)]],
+            ],
+            dtype=object,
+        ),
+        dims=("a", "b", "c"),
+    )
+    res_3d = da.xvec.extract_points(pts_3d, "x", "y")
+    assert res_3d.dims == ("a", "b", "c")
+    assert res_3d.shape == (2, 1, 2)
+    assert res_3d[1, 0, 1].item() == data[3, 3]
+
+    # tolerance with missing points
+    pts_tol = xr.DataArray(
+        np.array(
+            [[shapely.Point(1.2, 22.2), None], [shapely.Point(4.1, 25.1), np.nan]],
+            dtype=object,
+        ),
+        dims=("row", "col"),
+    )
+    res_tol = da.xvec.extract_points(pts_tol, "x", "y", tolerance=0.5)
+    assert res_tol[0, 0].item() == data[1, 2]
+    assert np.isnan(res_tol[0, 1].item())
+    with pytest.raises(KeyError):
+        da.xvec.extract_points(pts_tol, "x", "y", tolerance=0.05)
+
+    # all-missing variable geometry returns all NaN
+    pts_all_na = xr.DataArray(
+        np.array([[None, np.nan], [shapely.Point(), None]], dtype=object),
+        dims=("row", "col"),
+    )
+    res_all_na = da.xvec.extract_points(pts_all_na, "x", "y")
+    assert res_all_na.shape == (2, 2)
+    assert np.isnan(res_all_na).all()
+
+    # non-Point geometry raises ValueError
+    pts_poly = xr.DataArray(
+        np.array(
+            [[shapely.Point(1, 22), shapely.box(0, 20, 2, 22)]],
+            dtype=object,
+        ),
+        dims=("row", "col"),
+    )
+    with pytest.raises(ValueError, match="only Point geometries"):
+        da.xvec.extract_points(pts_poly, "x", "y")
+
+
 def test_cf_roundtrip(all_geomindex_datasets):
     ds = all_geomindex_datasets
     copy = ds.copy(deep=True)
