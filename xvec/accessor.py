@@ -989,7 +989,7 @@ class XvecAccessor:
         x_coords: Hashable,
         y_coords: Hashable,
         stats: str | Callable | Sequence[str | Callable | tuple] = "mean",
-        name: str = "geometry",
+        name: str | None = None,
         index: bool | None = None,
         method: str | None = None,
         all_touched: bool = False,
@@ -1040,7 +1040,9 @@ class XvecAccessor:
             objects supported by :func:`exactextract.exact_extract` (e.g., ``"mean"``,
             ``"quantile(q=0.20)"``).
         name : str, optional
-            Name of the dimension that will hold the ``geometry``, by default "geometry"
+            Name of the dimension that will hold the ``geometry``. By default, the
+            name of ``geometry`` if it is a :class:`~geopandas.GeoSeries` with a
+            string name, otherwise "geometry".
         index : bool, optional
             If ``geometry`` is a :class:`~geopandas.GeoSeries`, ``index=True`` will
             attach its index as another coordinate to the geometry dimension in the
@@ -1166,6 +1168,13 @@ class XvecAccessor:
         --------
         extract_points : extraction of values for the raster object for points
         """
+
+        if name is None:
+            name = "geometry"
+            # the index is attached under its own name, so that one is taken
+            if isinstance(geometry, pd.Series) and isinstance(geometry.name, str):
+                if geometry.name != geometry.index.name:
+                    name = geometry.name
 
         if isinstance(geometry, xr.DataArray) and len(geometry.dims) > 1:
             if method is None:

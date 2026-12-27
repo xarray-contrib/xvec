@@ -80,6 +80,11 @@ def _zonal_stats_rasterize(
     else:
         crs = None
 
+    # keep only the values, otherwise a named index becomes the dimension of the
+    # geometry coordinate
+    if isinstance(geometry, pd.Series):
+        geometry = geometry.values
+
     transform = acc._obj.rio.transform()
     length = len(geometry)
     dtype = np.min_scalar_type(length + 1)
@@ -397,6 +402,11 @@ def _zonal_stats_exactextract(
         raise AttributeError(
             "Geometry input does not have a Coordinate Reference System (CRS)."
         )
+
+    # keep only the values, otherwise a named index becomes the dimension of the
+    # geometry coordinate
+    if isinstance(geometry, pd.Series):
+        geometry = geometry.values
 
     # the input should be xarray.DataArray
     original_is_ds = False
