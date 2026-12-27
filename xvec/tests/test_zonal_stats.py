@@ -582,6 +582,7 @@ def test_nodata(method):
         ("parcels", None, "parcels"),
         ("parcels", "zones", "zones"),
         (None, None, "geometry"),
+        (0, None, "geometry"),  # only a string can name the dimension
         ("my_index", None, "geometry"),  # same as the index name, which is taken
     ],
 )

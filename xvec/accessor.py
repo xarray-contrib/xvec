@@ -989,7 +989,7 @@ class XvecAccessor:
         x_coords: Hashable,
         y_coords: Hashable,
         stats: str | Callable | Sequence[str | Callable | tuple] = "mean",
-        name: Hashable | None = None,
+        name: str | None = None,
         index: bool | None = None,
         method: str | None = None,
         all_touched: bool = False,
@@ -1039,10 +1039,10 @@ class XvecAccessor:
             of strings that can be used to construct :class:`exactextract.Operation`
             objects supported by :func:`exactextract.exact_extract` (e.g., ``"mean"``,
             ``"quantile(q=0.20)"``).
-        name : Hashable, optional
+        name : str, optional
             Name of the dimension that will hold the ``geometry``. By default, the
-            name of ``geometry`` if it is a named :class:`~geopandas.GeoSeries`,
-            otherwise "geometry".
+            name of ``geometry`` if it is a :class:`~geopandas.GeoSeries` with a
+            string name, otherwise "geometry".
         index : bool, optional
             If ``geometry`` is a :class:`~geopandas.GeoSeries`, ``index=True`` will
             attach its index as another coordinate to the geometry dimension in the
@@ -1172,7 +1172,7 @@ class XvecAccessor:
         if name is None:
             name = "geometry"
             # the index is attached under its own name, so that one is taken
-            if isinstance(geometry, pd.Series) and geometry.name is not None:
+            if isinstance(geometry, pd.Series) and isinstance(geometry.name, str):
                 if geometry.name != geometry.index.name:
                     name = geometry.name
 
