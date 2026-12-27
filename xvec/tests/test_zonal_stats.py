@@ -573,3 +573,31 @@ def test_nodata(method):
     )
 
     assert unmasked.mean() < masked.mean()
+
+
+@pytest.mark.parametrize("method", ["rasterize", "iterate", "exactextract"])
+@pytest.mark.parametrize(
+    "series_name, name, expected",
+    [
+        ("parcels", None, "parcels"),
+        ("parcels", "zones", "zones"),
+        (None, None, "geometry"),
+        ("my_index", None, "geometry"),  # same as the index name, which is taken
+    ],
+)
+def test_geoseries_name(method, series_name, name, expected):
+    da = xr.DataArray(
+        np.ones((2, 4, 4)),
+        coords={"time": [0, 1], "y": np.arange(4) + 0.5, "x": np.arange(4) + 0.5},
+        dims=("time", "y", "x"),
+    )
+    polygons = gpd.GeoSeries(
+        [shapely.box(0, 0, 2, 2), shapely.box(2, 2, 4, 4)],
+        index=pd.Index(["a", "b"], name="my_index"),
+        crs="EPSG:4326",
+        name=series_name,
+    )
+    actual = da.xvec.zonal_stats(polygons, "x", "y", method=method, name=name)
+    assert actual.dims == (expected, "time")
+    np.testing.assert_array_equal(actual[expected].values, polygons.values)
+    np.testing.assert_array_equal(actual["my_index"].values, ["a", "b"])
