@@ -1414,8 +1414,10 @@ class XvecAccessor:
         Use this method prior to writing an Xarray dataset to any array format
         (e.g. netCDF or Zarr).
 
-        The following invariant is satisfied:
-            ``assert ds.xvec.encode_cf().xvec.decode_cf().identical(ds) is True``
+        CF encoding does not guarantee that geometry coordinates retain their
+        original dtype. For example, a GeoPandas ``GeometryDtype`` coordinate may
+        decode as an ``object`` array of Shapely geometries. In this case,
+        ``ds.xvec.encode_cf().xvec.decode_cf().identical(ds)`` may return ``False``.
 
         CRS information on the ``GeometryIndex`` is encoded using CF's ``grid_mapping`` convention.
 
@@ -1484,9 +1486,10 @@ class XvecAccessor:
         """
         Decode geometries stored as CF-compliant arrays to shapely geometries.
 
-        The following invariant is satisfied:
-            ``assert ds.xvec.encode_cf().xvec.decode_cf().identical(ds) is True``
-
+        A geometry coordinate originally stored with GeoPandas ``GeometryDtype``
+        may be decoded as an ``object`` array of Shapely geometries. As a result,
+        ``decoded.identical(original)`` may return ``False`` even when the geometry
+        values and CRS are unchanged.
 
         A ``GeometryIndex`` is created automatically and CRS information, if available
         following CF's ``grid_mapping`` convention, will be associated with the ``GeometryIndex``.
