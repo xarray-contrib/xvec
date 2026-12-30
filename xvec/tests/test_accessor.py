@@ -696,6 +696,19 @@ def test_cf_roundtrip(all_geomindex_datasets):
     xr.testing.assert_identical(ds, copy)
 
 
+def test_cf_roundtrip_geopandas_geometry():
+    ds = xr.Dataset(
+        {"temperature": ("geometry", [12, 18])},
+        coords={"geometry": gpd.points_from_xy([1, 3], [2, 4])},
+    ).xvec.set_geom_indexes("geometry", crs=4326)
+
+    decoded = ds.xvec.encode_cf().xvec.decode_cf()
+
+    np.testing.assert_array_equal(decoded.geometry.values, ds.geometry.values)
+    assert decoded.xindexes["geometry"].crs == 4326
+    xr.testing.assert_identical(decoded.drop_vars("geometry"), ds.drop_vars("geometry"))
+
+
 def test_encode_decode_wkb_roundtrip(all_geomindex_datasets):
     ds = all_geomindex_datasets
     encoded = ds.xvec.encode_wkb()
